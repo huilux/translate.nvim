@@ -204,8 +204,9 @@ function M.translate_word(display_mode)
     return
   end
 
-  -- 第2步: 显示加载状态
-  vim.notify("正在翻译...", vim.log.levels.INFO, { title = "translate.nvim", timeout = 2000 })
+  -- 第2步: 显示加载状态（轻量 echo，不抢焦点）
+  -- nvim_echo 在命令行区域显示，不会弹出通知框打断用户
+  vim.api.nvim_echo({ { "翻译中...", "Comment" } }, false, {})
 
   -- 第3步: 调用后端翻译
   local backends = require("translate.backends")

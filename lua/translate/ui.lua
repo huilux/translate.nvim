@@ -133,12 +133,12 @@ function M.get_selected_text()
   -- 注意: nvim_buf_get_text 的行是 0-based，列也是 0-based
   -- 而 getpos 返回的是 1-based，所以需要转换！
   local lines = vim.api.nvim_buf_get_text(
-    0, -- 0 表示当前 buffer（这是 Neovim API 的约定）
+    0,              -- 0 表示当前 buffer（这是 Neovim API 的约定）
     start_line - 1, -- 转 0-based: 第1行变成第0行
-    start_col - 1, -- 转 0-based: 第1列变成第0列
-    end_line - 1, -- 转 0-based
-    end_col, -- end_col 在 getpos 中已经是 exclusive 的，转 0-based 后刚好
-    {} -- 额外选项，空表就行
+    start_col - 1,  -- 转 0-based: 第1列变成第0列
+    end_line - 1,   -- 转 0-based
+    end_col,        -- end_col 在 getpos 中已经是 exclusive 的，转 0-based 后刚好
+    {}              -- 额外选项，空表就行
   )
 
   -- nvim_buf_get_text 返回的是字符串数组（每行一个元素）
@@ -209,32 +209,25 @@ end
 --]]
 function M.show_float(original_text, translated_text, lang, win_config)
   -- ------ 第1步: 构建显示内容 ------
-  -- table.concat 把字符串数组合并为一个字符串
-  -- 每个元素之间用 "\n" 分隔
-  local display_lines = {
-    "📖 Source",
-    "──────────────────",
-    original_text,
-    "", -- 空行
-    "🌐 " .. lang, -- .. 是 Lua 的字符串连接运算符（相当于 JS 的 +）
-    "──────────────────",
-    translated_text,
-    "",
-    "[q/ESC 关闭] [s 分屏] [r 替换]",
-  }
+  -- 将原文和译文按 \n 拆成多行，再拼到 display_lines 中
+  -- 因为 nvim_buf_set_lines 要求每个元素是单独一行，不能包含换行符
+  -- vim.split(s, "\n") 按换行符拆分字符串为数组（类似 Python 的 s.split("\n")）
+  local original_lines = vim.split(original_text, "\n")
+  local translated_lines = vim.split(translated_text, "\n")
+
+  -- 逐段拼接，确保每个元素都是一行
+  local display_lines = {}
+  -- vim.list_extend(dest, src) 把 src 数组的元素逐一追加到 dest 末尾
+  -- 不能用 table.insert 嵌套数组（会变成二维数组）
+  vim.list_extend(display_lines, { "📖 Source", "──────────────────" })
+  vim.list_extend(display_lines, original_lines)
+  vim.list_extend(display_lines, { "", "🌐 " .. lang, "──────────────────" })
+  vim.list_extend(display_lines, translated_lines)
+  vim.list_extend(display_lines, { "", "[q/ESC 关闭] [s 分屏] [r 替换]" })
 
   -- ------ 第2步: 创建临时 buffer ------
-  -- nvim_create_buf(是否列在buffer列表, 是否是临时buffer)
-  --   - false: 不列在 :ls 列表中（不会在 buffer 间切换时显示）
-  --   - true:  临时 buffer，可以被 :q 等命令自动清理
   local buf = vim.api.nvim_create_buf(false, true)
 
-  -- 把内容写入 buffer
-  -- nvim_buf_set_lines(buf, start, end, strict, lines)
-  --   - start = 0  起始行
-  --   - end = -1   结束行（-1 表示替换到最后一行，相当于全量替换）
-  --   - false      不严格模式（替换行数不匹配也不报错）
-  --   - lines      要写入的行数组
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, display_lines)
 
   -- ------ 第3步: 计算窗口尺寸 ------
@@ -312,22 +305,24 @@ function M.show_float(original_text, translated_text, lang, win_config)
   }
 
   -- 打开窗口！
-  local win = vim.api.nvim_open_win(buf, false, opts)
+  -- 第2个参数 true: 进入浮动窗口，光标聚焦到翻译 UI
+  -- 这样用户可以直接按 q/ESC/s/r 操作
+  local win = vim.api.nvim_open_win(buf, true, opts)
 
   -- ------ 第6步: 设置窗口和 buffer 选项 ------
 
   -- Buffer 选项 (vim.bo)
   -- vim.bo[buf] 设置指定 buffer 的选项
   -- 也可以用 vim.api.nvim_buf_set_option(buf, name, value)
-  vim.bo[buf].modifiable = false -- 不可修改
-  vim.bo[buf].bufhidden = "wipe" -- 窗口关闭时自动删除 buffer
+  vim.bo[buf].modifiable = false    -- 不可修改
+  vim.bo[buf].bufhidden = "wipe"    -- 窗口关闭时自动删除 buffer
   vim.bo[buf].filetype = "markdown" -- 设置 filetype 以获得语法高亮
 
   -- Window 选项 (vim.wo)
   -- vim.wo[win] 设置指定 window 的选项
   vim.wo[win].cursorline = false -- 不显示光标行高亮
-  vim.wo[win].wrap = true -- 允许长文本换行
-  vim.wo[win].conceallevel = 2 -- 隐藏 markdown 语法字符
+  vim.wo[win].wrap = true        -- 允许长文本换行
+  vim.wo[win].conceallevel = 2   -- 隐藏 markdown 语法字符
 
   -- ------ 第7步: 注册关闭快捷键 ------
   -- 浮动窗口中的按键映射
@@ -414,18 +409,16 @@ function M.show_split(original_text, translated_text, lang, direction)
 
   local buf = vim.api.nvim_get_current_buf()
 
-  -- 构建显示内容
-  local display_lines = {
-    "📖 Source",
-    "══════════════",
-    original_text,
-    "",
-    "🌐 " .. lang,
-    "══════════════",
-    translated_text,
-    "",
-    "[q 关闭]",
-  }
+  -- 构建显示内容（拆多行，避免 nvim_buf_set_lines 换行报错）
+  local original_lines = vim.split(original_text, "\n")
+  local translated_lines = vim.split(translated_text, "\n")
+
+  local display_lines = {}
+  vim.list_extend(display_lines, { "📖 Source", "══════════════" })
+  vim.list_extend(display_lines, original_lines)
+  vim.list_extend(display_lines, { "", "🌐 " .. lang, "══════════════" })
+  vim.list_extend(display_lines, translated_lines)
+  vim.list_extend(display_lines, { "", "[q 关闭]" })
 
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, display_lines)
 
@@ -499,9 +492,9 @@ function M.replace_text(original_text, translated_text)
     vim.api.nvim_buf_set_text(
       0,
       start_line - 1, -- 转 0-based
-      start_col - 1, -- 转 0-based
-      end_line - 1, -- 转 0-based
-      end_col, -- getpos 的 end_col 已经 exclusive
+      start_col - 1,  -- 转 0-based
+      end_line - 1,   -- 转 0-based
+      end_col,        -- getpos 的 end_col 已经 exclusive
       replacement
     )
   else
@@ -553,7 +546,7 @@ function M.replace_text(original_text, translated_text)
       -- 替换
       vim.api.nvim_buf_set_text(
         0,
-        row - 1, -- 转 0-based
+        row - 1,    -- 转 0-based
         word_start, -- 已经是 0-based
         row - 1,
         word_end + 1,
