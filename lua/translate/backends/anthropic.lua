@@ -135,19 +135,60 @@ function M.translate(opts)
     end
 
     -- ------ Anthropic 专用响应提取 ------
-    -- content 是一个数组: [{ type = "text", text = "你好世界" }]
-    -- 取 content[1].text
-    local content = decoded.content
-      and decoded.content[1]
-      and decoded.content[1].text
+    -- content 是内容块数组: [{type="thinking", thinking="..."}, {type="text", text="..."}]
+    -- 必须遍历找到 type=="text" 的块，因为 thinking 块在 text 块前面
+    -- 同时也兼容: content 直接是字符串 / OpenAI choices 格式
+
+    local content = nil
+
+    -- 路径1: 遍历 Anthropic content 数组，找 type="text" 的块
+    if not content and type(decoded.content) == "table" then
+      -- ipairs 遍历数组（按数字索引顺序迭代）
+      for _, block in ipairs(decoded.content) do
+        if type(block) == "table" and block.type == "text" and block.text then
+          content = block.text
+          break -- 找到第一个 text 块就退出循环
+        end
+      end
+    end
+
+    -- 路径2: content 直接是字符串（部分兼容端点）
+    if not content and type(decoded.content) == "string" then
+      content = decoded.content
+    end
+
+    -- 路径3: OpenAI 兼容格式 fallback
+    if not content then
+      content = decoded.choices
+        and decoded.choices[1]
+        and decoded.choices[1].message
+        and decoded.choices[1].message.content
+    end
 
     if content then
-      -- 去除前后空白
       content = string.gsub(content, "^%s*", "")
       content = string.gsub(content, "%s*$", "")
       response = { ok = true, result = content }
     else
-      response = { ok = false, error = "翻译失败：未找到翻译内容" }
+      -- 列出响应顶层字段和 content 块类型，帮助诊断
+      local keys = {}
+      for k, _ in pairs(decoded) do
+        table.insert(keys, k)
+      end
+      local block_types = {}
+      if type(decoded.content) == "table" then
+        for _, block in ipairs(decoded.content) do
+          if type(block) == "table" then
+            table.insert(block_types, block.type or "?")
+          end
+        end
+      end
+      response = {
+        ok = false,
+        error = "无法提取翻译内容。响应字段: " .. table.concat(keys, ", ")
+          .. "\ncontent 块类型: " .. table.concat(block_types, ", ")
+          .. "\n完整响应: " .. result.stdout,
+      }
     end
 
     done = true
