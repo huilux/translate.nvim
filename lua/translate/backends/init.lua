@@ -58,40 +58,27 @@ local backends = {
   - 如果用户配置了一个不存在的后端？
     调度器会返回友好的错误信息
 --]]
-function M.translate(config, text)
-  -- 获取用户选择的后端名称
+function M.translate(config, text, callback)
   local backend_name = config.backend
-
-  -- 查找对应的后端模块
   local backend = backends[backend_name]
-  -- Lua table 用 [] 访问键值，backends["openai"] 等同于 backends.openai
 
-  -- 如果用户配了一个不存在的后端名称
   if not backend then
-    -- 列出所有可用的后端名
     local available = {}
     for name, _ in pairs(backends) do
-      -- pairs() 遍历 table 的所有键值对
-      -- name 是键（后端名），_ 是我们不关心的值
       table.insert(available, name)
-      -- table.insert(t, v) 往数组末尾添加元素
     end
-    return {
+    callback({
       ok = false,
       error = "未知后端: " .. backend_name .. "\n可用后端: " .. table.concat(available, ", "),
-    }
+    })
+    return
   end
 
-  -- 调用选中后端的 translate 函数
-  -- 传入该后端的具体配置 config[backend_name]
-  -- 例如用户选了 openai，就传 config.openai
-  local result = backend.translate({
+  backend.translate({
     text = text,
     target = config.target_lang,
     config = config[backend_name],
-  })
-
-  return result
+  }, callback)
 end
 
 -- --------------------------------------------------------------------------

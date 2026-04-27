@@ -27,11 +27,9 @@
 
 local M = {}
 
--- --------------------------------------------------------------------------
--- 模块级变量: 存储合并后的完整配置
--- --------------------------------------------------------------------------
--- 在 setup() 中赋值，供后续翻译函数使用
+-- 模块级变量
 M.config = nil
+local _translate_id = 0 -- 翻译请求计数器，用于处理并发请求
 
 -- --------------------------------------------------------------------------
 -- M.setup(user_opts)
@@ -190,11 +188,9 @@ end
 -- 翻译光标下的单词，用指定模式显示结果
 -- --------------------------------------------------------------------------
 function M.translate_word(display_mode)
-  -- 第1步: 获取文本
   local ui = require("translate.ui")
   local word = ui.get_word_under_cursor()
 
-  -- 如果光标不在任何单词上，取整个当前行
   if word == "" then
     word = ui.get_current_line()
   end
@@ -204,22 +200,27 @@ function M.translate_word(display_mode)
     return
   end
 
-  -- 第2步: 显示加载状态
+  _translate_id = _translate_id + 1
+  local this_id = _translate_id
+
   vim.api.nvim_echo({ { "翻译中...", "Comment" } }, false, {})
 
-  -- 第3步: 调用后端翻译
   local backends = require("translate.backends")
-  local result = backends.translate(M.config, word)
+  backends.translate(M.config, word, function(result)
+    vim.schedule(function()
+      if this_id ~= _translate_id then
+        return
+      end
 
-  -- 清除 "翻译中..." 消息
-  vim.api.nvim_echo({}, false, {})
+      vim.api.nvim_echo({}, false, {})
 
-  -- 第4步: 处理结果
-  if result.ok then
-    M._show_result(word, result.result, display_mode)
-  else
-    vim.notify("翻译失败: " .. (result.error or "未知错误"), vim.log.levels.ERROR, { title = "translate.nvim" })
-  end
+      if result.ok then
+        M._show_result(word, result.result, display_mode)
+      else
+        vim.notify("翻译失败: " .. (result.error or "未知错误"), vim.log.levels.ERROR, { title = "translate.nvim" })
+      end
+    end)
+  end)
 end
 
 -- --------------------------------------------------------------------------
@@ -235,19 +236,27 @@ function M.translate_selection(display_mode)
     return
   end
 
+  _translate_id = _translate_id + 1
+  local this_id = _translate_id
+
   vim.api.nvim_echo({ { "翻译中...", "Comment" } }, false, {})
 
   local backends = require("translate.backends")
-  local result = backends.translate(M.config, text)
+  backends.translate(M.config, text, function(result)
+    vim.schedule(function()
+      if this_id ~= _translate_id then
+        return
+      end
 
-  -- 清除 "翻译中..." 消息
-  vim.api.nvim_echo({}, false, {})
+      vim.api.nvim_echo({}, false, {})
 
-  if result.ok then
-    M._show_result(text, result.result, display_mode)
-  else
-    vim.notify("翻译失败: " .. (result.error or "未知错误"), vim.log.levels.ERROR, { title = "translate.nvim" })
-  end
+      if result.ok then
+        M._show_result(text, result.result, display_mode)
+      else
+        vim.notify("翻译失败: " .. (result.error or "未知错误"), vim.log.levels.ERROR, { title = "translate.nvim" })
+      end
+    end)
+  end)
 end
 
 -- --------------------------------------------------------------------------

@@ -58,14 +58,15 @@ local LANG_MAP = {
   Turkish = "tr",
 }
 
-function M.translate(opts)
+function M.translate(opts, callback)
   local config = opts.config
   local text = opts.text
   local target_lang = opts.target
 
   -- ------ 输入验证 ------
   if not text or text == "" then
-    return { ok = false, error = "无可翻译文本" }
+    callback({ ok = false, error = "无可翻译文本" })
+    return
   end
 
   -- ------ 语言代码转换 ------
@@ -105,28 +106,22 @@ function M.translate(opts)
     base_url,
   }
 
-  -- ------ 发送请求（同步等待） ------
-  local done = false
-  local response = nil
-
-  local job = vim.system(cmd, {}, function(result)
+  -- ------ 发送请求（异步） ------
+  vim.system(cmd, {}, function(result)
     if result.code ~= 0 then
       local err_msg = result.stderr or ""
       if #err_msg > 200 then
         err_msg = string.sub(err_msg, 1, 200) .. "..."
       end
-      response = { ok = false, error = "Google 翻译请求失败: " .. err_msg }
-      done = true
+      callback({ ok = false, error = "Google 翻译请求失败: " .. err_msg })
       return
     end
 
-    -- 检查响应是否为空（网络问题 / SSL 错误等）
     if not result.stdout or result.stdout == "" then
-      response = {
+      callback({
         ok = false,
         error = "Google 翻译返回空响应，请检查网络连接。" .. (result.stderr ~= "" and " 详情: " .. string.sub(result.stderr, 1, 100) or ""),
-      }
-      done = true
+      })
       return
     end
 
@@ -142,51 +137,27 @@ function M.translate(opts)
       if #err_detail > 150 then
         err_detail = string.sub(err_detail, 1, 150) .. "..."
       end
-      response = {
+      callback({
         ok = false,
         error = "Google 翻译 JSON 解析失败: " .. err_detail
           .. "\n响应片段: " .. string.sub(result.stdout, 1, 150),
-      }
-      done = true
+      })
       return
     end
 
-    -- ------ Google 响应提取 ------
-    -- decoded[1] 是翻译数组，每个元素是 [翻译文本, 原文, null, null, 评分]
-    -- 收集所有备选翻译
     local translations = decoded[1]
     if translations and #translations > 0 then
-      -- 合并所有备选翻译，用 / 分隔
       local parts = {}
       for _, t in ipairs(translations) do
-        -- ipairs 遍历数组部分，只遍历连续的整数索引
-        -- t[1] 是翻译文本
         if t[1] then
           table.insert(parts, t[1])
         end
       end
-      local result_text = table.concat(parts, " / ")
-      response = { ok = true, result = result_text }
+      callback({ ok = true, result = table.concat(parts, " / ") })
     else
-      response = { ok = false, error = "Google 翻译返回了空结果" }
+      callback({ ok = false, error = "Google 翻译返回了空结果" })
     end
-
-    done = true
   end)
-
-  local wait_result = vim.wait(20000, function()
-    return done
-  end, 50)
-
-  if not wait_result or wait_result == -1 then
-    return { ok = false, error = "Google 翻译请求超时" }
-  end
-
-  if not response then
-    return { ok = false, error = "未知错误：翻译未返回结果" }
-  end
-
-  return response
 end
 
 return M

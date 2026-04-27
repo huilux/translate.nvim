@@ -48,14 +48,15 @@
 
 local M = {}
 
-function M.translate(opts)
+function M.translate(opts, callback)
   local config = opts.config
   local text = opts.text
   local target = opts.target
 
   -- ------ 输入验证 ------
   if not text or text == "" then
-    return { ok = false, error = "无可翻译文本" }
+    callback({ ok = false, error = "无可翻译文本" })
+    return
   end
 
   -- ------ 构建 prompt ------
@@ -86,14 +87,9 @@ function M.translate(opts)
     url,
   }
 
-  -- ------ 发送请求 ------
-  local done = false
-  local response = nil
-
-  local job = vim.system(cmd, {}, function(result)
+  -- ------ 发送请求（异步） ------
+  vim.system(cmd, {}, function(result)
     if result.code ~= 0 then
-      -- 退出码 7 = 连接拒绝（Ollama 没运行）
-      -- 退出码 28 = 超时（模型加载慢，或者是网络问题）
       local hint = ""
       if result.code == 7 then
         hint = "\nOllama 服务可能未启动，请先运行: ollama serve"
@@ -105,8 +101,7 @@ function M.translate(opts)
       if #err_msg > 200 then
         err_msg = string.sub(err_msg, 1, 200) .. "..."
       end
-      response = { ok = false, error = "Ollama 请求失败: " .. err_msg .. hint }
-      done = true
+      callback({ ok = false, error = "Ollama 请求失败: " .. err_msg .. hint })
       return
     end
 
@@ -122,55 +117,33 @@ function M.translate(opts)
       if #err_detail > 150 then
         err_detail = string.sub(err_detail, 1, 150) .. "..."
       end
-      response = {
+      callback({
         ok = false,
         error = "Ollama JSON 解析失败: " .. err_detail
           .. "\n响应片段: " .. string.sub(result.stdout, 1, 150),
-      }
-      done = true
+      })
       return
     end
 
-    -- ------ Ollama 专用错误处理 ------
-    -- Ollama 的错误格式: { "error": "model not found" }
     if decoded.error then
       local hint = ""
       if string.find(decoded.error, "not found") then
         hint = "\n模型 '" .. config.model .. "' 未安装，运行: ollama pull " .. config.model
       end
-      response = { ok = false, error = "Ollama 错误: " .. decoded.error .. hint }
-      done = true
+      callback({ ok = false, error = "Ollama 错误: " .. decoded.error .. hint })
       return
     end
 
-    -- ------ 提取翻译 ------
     local content = decoded.message and decoded.message.content
 
     if content then
       content = string.gsub(content, "^%s*", "")
       content = string.gsub(content, "%s*$", "")
-      response = { ok = true, result = content }
+      callback({ ok = true, result = content })
     else
-      response = { ok = false, error = "Ollama 未返回翻译内容" }
+      callback({ ok = false, error = "Ollama 未返回翻译内容" })
     end
-
-    done = true
   end)
-
-  -- Ollama 更大方，等 130 秒
-  local wait_result = vim.wait(130000, function()
-    return done
-  end, 100)
-
-  if not wait_result or wait_result == -1 then
-    return { ok = false, error = "Ollama 请求超时（130秒），请检查 Ollama 是否正常运行" }
-  end
-
-  if not response then
-    return { ok = false, error = "未知错误：翻译未返回结果" }
-  end
-
-  return response
 end
 
 return M

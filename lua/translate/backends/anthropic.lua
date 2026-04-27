@@ -39,18 +39,20 @@
 
 local M = {}
 
-function M.translate(opts)
+function M.translate(opts, callback)
   local config = opts.config
   local text = opts.text
   local target = opts.target
 
   -- ------ 输入验证 ------
   if not config.api_key or config.api_key == "" then
-    return { ok = false, error = "未设置 API Key，请设置环境变量 $ANTHROPIC_API_KEY" }
+    callback({ ok = false, error = "未设置 API Key，请设置环境变量 $ANTHROPIC_API_KEY" })
+    return
   end
 
   if not text or text == "" then
-    return { ok = false, error = "无可翻译文本" }
+    callback({ ok = false, error = "无可翻译文本" })
+    return
   end
 
   -- ------ 构建请求体 ------
@@ -86,18 +88,14 @@ function M.translate(opts)
     url,
   }
 
-  -- ------ 发送请求（同步等待） ------
-  local done = false
-  local response = nil
-
-  local job = vim.system(cmd, {}, function(result)
+  -- ------ 发送请求（异步） ------
+  vim.system(cmd, {}, function(result)
     if result.code ~= 0 then
       local err_msg = result.stderr or ""
       if #err_msg > 200 then
         err_msg = string.sub(err_msg, 1, 200) .. "..."
       end
-      response = { ok = false, error = "网络请求失败: " .. err_msg }
-      done = true
+      callback({ ok = false, error = "网络请求失败: " .. err_msg })
       return
     end
 
@@ -113,51 +111,37 @@ function M.translate(opts)
       if #err_detail > 150 then
         err_detail = string.sub(err_detail, 1, 150) .. "..."
       end
-      response = {
+      callback({
         ok = false,
         error = "JSON 解析失败: " .. err_detail
           .. "\n响应片段: " .. string.sub(result.stdout, 1, 150),
-      }
-      done = true
+      })
       return
     end
 
-    -- ------ Anthropic 专用错误处理 ------
     if decoded.error then
-      -- Anthropic 错误格式:
-      -- { "error": { "type": "xxx", "message": "xxx" } }
-      response = {
+      callback({
         ok = false,
         error = "Anthropic API 错误: " .. (decoded.error.message or "未知错误"),
-      }
-      done = true
+      })
       return
     end
-
-    -- ------ Anthropic 专用响应提取 ------
-    -- content 是内容块数组: [{type="thinking", thinking="..."}, {type="text", text="..."}]
-    -- 必须遍历找到 type=="text" 的块，因为 thinking 块在 text 块前面
-    -- 同时也兼容: content 直接是字符串 / OpenAI choices 格式
 
     local content = nil
 
-    -- 路径1: 遍历 Anthropic content 数组，找 type="text" 的块
     if not content and type(decoded.content) == "table" then
-      -- ipairs 遍历数组（按数字索引顺序迭代）
       for _, block in ipairs(decoded.content) do
         if type(block) == "table" and block.type == "text" and block.text then
           content = block.text
-          break -- 找到第一个 text 块就退出循环
+          break
         end
       end
     end
 
-    -- 路径2: content 直接是字符串（部分兼容端点）
     if not content and type(decoded.content) == "string" then
       content = decoded.content
     end
 
-    -- 路径3: OpenAI 兼容格式 fallback
     if not content then
       content = decoded.choices
         and decoded.choices[1]
@@ -168,9 +152,8 @@ function M.translate(opts)
     if content then
       content = string.gsub(content, "^%s*", "")
       content = string.gsub(content, "%s*$", "")
-      response = { ok = true, result = content }
+      callback({ ok = true, result = content })
     else
-      -- 列出响应顶层字段和 content 块类型，帮助诊断
       local keys = {}
       for k, _ in pairs(decoded) do
         table.insert(keys, k)
@@ -183,30 +166,14 @@ function M.translate(opts)
           end
         end
       end
-      response = {
+      callback({
         ok = false,
         error = "无法提取翻译内容。响应字段: " .. table.concat(keys, ", ")
           .. "\ncontent 块类型: " .. table.concat(block_types, ", ")
           .. "\n完整响应: " .. result.stdout,
-      }
+      })
     end
-
-    done = true
   end)
-
-  local wait_result = vim.wait(35000, function()
-    return done
-  end, 50)
-
-  if not wait_result or wait_result == -1 then
-    return { ok = false, error = "请求超时（35秒），请检查网络和 API 地址" }
-  end
-
-  if not response then
-    return { ok = false, error = "未知错误：翻译未返回结果" }
-  end
-
-  return response
 end
 
 return M
