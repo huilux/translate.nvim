@@ -204,13 +204,15 @@ function M.translate_word(display_mode)
     return
   end
 
-  -- 第2步: 显示加载状态（轻量 echo，不抢焦点）
-  -- nvim_echo 在命令行区域显示，不会弹出通知框打断用户
+  -- 第2步: 显示加载状态
   vim.api.nvim_echo({ { "翻译中...", "Comment" } }, false, {})
 
   -- 第3步: 调用后端翻译
   local backends = require("translate.backends")
   local result = backends.translate(M.config, word)
+
+  -- 清除 "翻译中..." 消息
+  vim.api.nvim_echo({}, false, {})
 
   -- 第4步: 处理结果
   if result.ok then
@@ -233,10 +235,13 @@ function M.translate_selection(display_mode)
     return
   end
 
-  vim.notify("正在翻译...", vim.log.levels.INFO, { title = "translate.nvim", timeout = 2000 })
+  vim.api.nvim_echo({ { "翻译中...", "Comment" } }, false, {})
 
   local backends = require("translate.backends")
   local result = backends.translate(M.config, text)
+
+  -- 清除 "翻译中..." 消息
+  vim.api.nvim_echo({}, false, {})
 
   if result.ok then
     M._show_result(text, result.result, display_mode)
