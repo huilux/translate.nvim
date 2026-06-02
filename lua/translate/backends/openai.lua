@@ -37,12 +37,12 @@ function M.translate(opts, callback)
   local url = base_url .. "/chat/completions"
 
   -- Pass API key via env var to avoid exposing it in process cmdline
-  local env = { OPENAI_API_KEY = config.api_key }
+  local env = { TRANSLATE_API_KEY = config.api_key }
 
   local cmd = {
     "curl", "-s", "-X", "POST",
     "-H", "Content-Type: application/json",
-    "-H", "Authorization: Bearer $OPENAI_API_KEY",
+    "-H", "Authorization: Bearer $TRANSLATE_API_KEY",
     "-d", body,
     "--max-time", "30",
     url,

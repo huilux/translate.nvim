@@ -20,22 +20,17 @@ function M.setup(user_opts)
 end
 
 function M._validate_backend()
-  local backend = M.config.backend
-  if backend == "openai" then
-    if not M.config.openai.api_key or M.config.openai.api_key == "" then
+  local name = M.config.backend
+  local provider = M.config.providers and M.config.providers[name]
+  local backend_type = provider and provider.type or name
+  local backend_config = provider or M.config[name]
+
+  if backend_type == "openai" or backend_type == "anthropic" then
+    if not backend_config or not backend_config.api_key or backend_config.api_key == "" then
+      local env_name = backend_config and backend_config.api_key_env or (backend_type:upper() .. "_API_KEY")
       vim.schedule(function()
         vim.notify(
-          "[translate.nvim] 未检测到 OPENAI_API_KEY 环境变量，\n请在 ~/.zshrc 中设置: export OPENAI_API_KEY=your-key",
-          vim.log.levels.WARN,
-          { title = "translate.nvim" }
-        )
-      end)
-    end
-  elseif backend == "anthropic" then
-    if not M.config.anthropic.api_key or M.config.anthropic.api_key == "" then
-      vim.schedule(function()
-        vim.notify(
-          "[translate.nvim] 未检测到 ANTHROPIC_API_KEY 环境变量，\n请在 ~/.zshrc 中设置: export ANTHROPIC_API_KEY=your-key",
+          "[translate.nvim] " .. name .. " 未检测到 API Key\n请设置: export " .. env_name .. "=your-key",
           vim.log.levels.WARN,
           { title = "translate.nvim" }
         )
@@ -60,6 +55,20 @@ function M._create_commands()
     desc = "翻译文本 (用 ! 替换原文)",
     bang = true,
     range = "%",
+  })
+
+  vim.api.nvim_create_user_command("TranslateBackend", function(cmd_opts)
+    if cmd_opts.args == "" then
+      vim.notify("当前后端: " .. M.config.backend, vim.log.levels.INFO, { title = "translate.nvim" })
+      return
+    end
+    M.switch_backend(cmd_opts.args)
+  end, {
+    desc = "切换翻译后端 (无参数显示当前)",
+    nargs = "?",
+    complete = function()
+      return backends.get_available_backends(M.config)
+    end,
   })
 end
 
@@ -102,7 +111,6 @@ end
 -- 翻译核心
 -- ============================================================================
 
--- Extract text depending on mode, return (text, visual_mode_or_nil)
 local function get_text_for_mode()
   local mode = vim.api.nvim_get_mode().mode
   if mode == "v" or mode == "V" or mode == "\22" then
@@ -121,9 +129,8 @@ function M._do_translate(text, display_mode, visual_mode)
   _translate_id = _translate_id + 1
   local this_id = _translate_id
 
-  -- Kill any in-flight request
   if _active_handle and not _active_handle:is_closing() then
-    _active_handle:kill(2) -- SIGINT
+    _active_handle:kill(2)
   end
 
   vim.api.nvim_echo({ { "翻译中...", "Comment" } }, false, {})
@@ -158,9 +165,6 @@ function M.translate_selection(display_mode)
   M._do_translate(text, display_mode, visual_mode)
 end
 
--- --------------------------------------------------------------------------
--- _show_result(original, translated, display_mode, visual_mode)
--- --------------------------------------------------------------------------
 function M._show_result(original, translated, display_mode, visual_mode)
   local lang = M.config.target_lang
 
@@ -176,11 +180,8 @@ function M._show_result(original, translated, display_mode, visual_mode)
   end
 end
 
--- --------------------------------------------------------------------------
--- M.switch_backend(name)
--- --------------------------------------------------------------------------
 function M.switch_backend(name)
-  local available = backends.get_available_backends()
+  local available = backends.get_available_backends(M.config)
   local found = false
   for _, n in ipairs(available) do
     if n == name then
@@ -191,7 +192,7 @@ function M.switch_backend(name)
 
   if not found then
     vim.notify(
-      "无效后端: " .. name .. "\n可用后端: " .. table.concat(available, ", "),
+      "无效后端: " .. name .. "\n可用: " .. table.concat(available, ", "),
       vim.log.levels.ERROR,
       { title = "translate.nvim" }
     )

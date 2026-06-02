@@ -6,7 +6,7 @@
 local M = {}
 
 M.defaults = {
-  -- 当前翻译后端: "openai" | "anthropic" | "google" | "ollama"
+  -- 当前翻译后端: 内置名 ("openai"/"anthropic"/"google"/"ollama") 或 provider 名
   backend = "openai",
 
   -- 目标语言（自然语言描述，大模型更容易理解）
@@ -22,8 +22,19 @@ M.defaults = {
     border = "rounded",
   },
 
+  -- 自定义 provider profiles，每个 provider 需指定 type 指向内置后端
+  -- 示例:
+  --   providers = {
+  --     deepseek = {
+  --       type = "openai",
+  --       api_key_env = "DEEPSEEK_API_KEY",
+  --       base_url = "https://api.deepseek.com/v1",
+  --       model = "deepseek-chat",
+  --     },
+  --   },
+  providers = {},
+
   -- OpenAI 兼容后端 (OpenAI / DeepSeek / Groq 等)
-  -- 环境变量: OPENAI_API_KEY
   openai = {
     prompt = "You are a professional translator. Translate the following text into {{target}}. Only return the translation, nothing else.",
     base_url = "https://api.openai.com/v1",
@@ -34,7 +45,6 @@ M.defaults = {
   },
 
   -- Anthropic 原生 Messages API
-  -- 环境变量: ANTHROPIC_API_KEY
   anthropic = {
     prompt = "You are a professional translator. Translate the following text into {{target}}. Only return the translation, nothing else.",
     base_url = "https://api.anthropic.com/v1",
@@ -54,8 +64,29 @@ M.defaults = {
   },
 }
 
+-- 内置后端中需要 api_key 的名称
+local API_KEY_BACKENDS = { "openai", "anthropic" }
+
 function M.setup(user_opts)
-  return vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), user_opts or {})
+  local cfg = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), user_opts or {})
+
+  -- 解析内置后端的 api_key_env
+  for _, name in ipairs(API_KEY_BACKENDS) do
+    if cfg[name] and cfg[name].api_key_env and (not cfg[name].api_key or cfg[name].api_key == "") then
+      cfg[name].api_key = vim.env[cfg[name].api_key_env]
+    end
+  end
+
+  -- 解析 providers 的 api_key_env
+  if cfg.providers then
+    for _, provider in pairs(cfg.providers) do
+      if provider.api_key_env and (not provider.api_key or provider.api_key == "") then
+        provider.api_key = vim.env[provider.api_key_env]
+      end
+    end
+  end
+
+  return cfg
 end
 
 return M
