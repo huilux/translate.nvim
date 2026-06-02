@@ -35,10 +35,12 @@ function M.translate(opts, callback)
   local base_url = string.gsub(config.base_url, "/$", "")
   local url = base_url .. "/messages"
 
+  local env = { ANTHROPIC_API_KEY = config.api_key }
+
   local cmd = {
     "curl", "-s", "-X", "POST",
     "-H", "Content-Type: application/json",
-    "-H", "x-api-key: " .. config.api_key,
+    "-H", "x-api-key: $ANTHROPIC_API_KEY",
     "-H", "anthropic-version: 2023-06-01",
     "-d", body,
     "--max-time", "30",
@@ -47,6 +49,7 @@ function M.translate(opts, callback)
 
   utils.curl_request({
     cmd = cmd,
+    env = env,
     on_error = function(msg)
       callback({ ok = false, error = msg })
     end,
