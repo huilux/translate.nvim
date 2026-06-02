@@ -47,7 +47,7 @@ function M.translate(opts, callback)
     url,
   }
 
-  utils.curl_request({
+  return utils.curl_request({
     cmd = cmd,
     env = env,
     on_error = function(msg)

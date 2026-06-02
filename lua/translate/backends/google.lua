@@ -49,7 +49,7 @@ function M.translate(opts, callback)
     "https://translate.googleapis.com/translate_a/single",
   }
 
-  vim.system(cmd, {}, function(result)
+  return vim.system(cmd, {}, function(result)
     if result.code ~= 0 then
       callback({ ok = false, error = "Google 翻译请求失败: " .. utils.truncate(result.stderr or "", 200) })
       return

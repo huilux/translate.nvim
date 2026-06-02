@@ -74,7 +74,7 @@ function M.translate(config, text, callback)
     return
   end
 
-  backend.translate({
+  return backend.translate({
     text = text,
     target = config.target_lang,
     config = config[backend_name],

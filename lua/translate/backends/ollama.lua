@@ -39,7 +39,7 @@ function M.translate(opts, callback)
     url,
   }
 
-  vim.system(cmd, {}, function(result)
+  return vim.system(cmd, {}, function(result)
     if result.code ~= 0 then
       local hint = ""
       if result.code == 7 then

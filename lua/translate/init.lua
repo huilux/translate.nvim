@@ -5,6 +5,7 @@ local backends = require("translate.backends")
 
 M.config = nil
 local _translate_id = 0
+local _active_handle = nil
 
 -- --------------------------------------------------------------------------
 -- M.setup(user_opts)
@@ -120,9 +121,14 @@ function M._do_translate(text, display_mode, visual_mode)
   _translate_id = _translate_id + 1
   local this_id = _translate_id
 
+  -- Kill any in-flight request
+  if _active_handle and not _active_handle:is_closing() then
+    _active_handle:kill(2) -- SIGINT
+  end
+
   vim.api.nvim_echo({ { "翻译中...", "Comment" } }, false, {})
 
-  backends.translate(M.config, text, function(result)
+  _active_handle = backends.translate(M.config, text, function(result)
     vim.schedule(function()
       if this_id ~= _translate_id then
         return
