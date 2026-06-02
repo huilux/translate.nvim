@@ -160,6 +160,10 @@ function M._register_keymaps()
     M.translate_word("split")
   end, vim.tbl_extend("force", map_opts, { desc = "Translate word (split)" }))
 
+  vim.keymap.set("n", "<leader>tv", function()
+    M.translate_word("vsplit")
+  end, vim.tbl_extend("force", map_opts, { desc = "Translate word (vsplit)" }))
+
   -- ----- Visual 模式 -----
   -- "x" 模式代表 visual 选择模式（不包括 select 模式）
   vim.keymap.set("x", "<leader>tr", function()

@@ -223,7 +223,7 @@ function M.show_float(original_text, translated_text, lang, win_config)
   vim.list_extend(display_lines, original_lines)
   vim.list_extend(display_lines, { "", "🌐 " .. lang, "──────────────────" })
   vim.list_extend(display_lines, translated_lines)
-  vim.list_extend(display_lines, { "", "[q/ESC 关闭] [s 分屏] [r 替换]" })
+  vim.list_extend(display_lines, { "", "[q/ESC 关闭] [s 水平分屏] [v 垂直分屏] [r 替换]" })
 
   -- ------ 第2步: 创建临时 buffer ------
   local buf = vim.api.nvim_create_buf(false, true)
@@ -324,37 +324,33 @@ function M.show_float(original_text, translated_text, lang, win_config)
   vim.wo[win].wrap = true        -- 允许长文本换行
   vim.wo[win].conceallevel = 2   -- 隐藏 markdown 语法字符
 
-  -- ------ 第7步: 注册关闭快捷键 ------
-  -- 浮动窗口中的按键映射
-  -- vim.api.nvim_buf_set_keymap 用于设置 buffer 本地快捷键
+  -- ------ 第7步: 注册快捷键 ------
   local function close_window()
-    -- pcall 防止窗口已关闭时再次关闭导致报错
     if vim.api.nvim_win_is_valid(win) then
       vim.api.nvim_win_close(win, true)
     end
   end
 
-  -- 注册关闭快捷键
-  local keymaps = { "q", "<ESC>", "<C-c>" }
-  for _, key in ipairs(keymaps) do
-    --[[
-      nvim_buf_set_keymap 参数:
-        1. buf   - buffer handle
-        2. mode  - "n" normal 模式
-        3. key   - 快捷键
-        4. cmd   - 要执行的命令（可以是函数，但建议用 :lua 方式）
-        5. opts  - 选项表 { noremap = true, silent = true, nowait = true }
-            noremap: 不递归映射
-            silent:  不在命令行显示执行的命令
-            nowait:  不等待其他映射
-    --]]
-    vim.api.nvim_buf_set_keymap(buf, "n", key, "", {
-      noremap = true,
-      silent = true,
-      nowait = true,
-      callback = close_window,
-    })
-  end
+  local map_opts = { buffer = buf, noremap = true, silent = true, nowait = true }
+
+  vim.keymap.set("n", "q", close_window, map_opts)
+  vim.keymap.set("n", "<ESC>", close_window, map_opts)
+  vim.keymap.set("n", "<C-c>", close_window, map_opts)
+
+  vim.keymap.set("n", "s", function()
+    close_window()
+    M.show_split(original_text, translated_text, lang, "h")
+  end, map_opts)
+
+  vim.keymap.set("n", "v", function()
+    close_window()
+    M.show_split(original_text, translated_text, lang, "v")
+  end, map_opts)
+
+  vim.keymap.set("n", "r", function()
+    close_window()
+    M.replace_text(original_text, translated_text)
+  end, map_opts)
 
   return { buf = buf, win = win }
 end
@@ -429,18 +425,11 @@ function M.show_split(original_text, translated_text, lang, direction)
   vim.bo[buf].filetype = "markdown"
 
   -- ------ 第4步: 注册关闭快捷键 ------
-  -- 在 normal 模式按 q 关闭当前窗口
-  vim.api.nvim_buf_set_keymap(buf, "n", "q", "", {
-    noremap = true,
-    silent = true,
-    nowait = true,
-    callback = function()
-      -- 如果当前窗口还有效，关闭它
-      if vim.api.nvim_win_is_valid(new_win) then
-        vim.api.nvim_win_close(new_win, true)
-      end
-    end,
-  })
+  vim.keymap.set("n", "q", function()
+    if vim.api.nvim_win_is_valid(new_win) then
+      vim.api.nvim_win_close(new_win, true)
+    end
+  end, { buffer = buf, noremap = true, silent = true, nowait = true })
 
   return { buf = buf, win = new_win }
 end
@@ -512,44 +501,29 @@ function M.replace_text(original_text, translated_text)
     local word = vim.fn.expand("<cword>")
 
     if word ~= "" then
-      -- 找到单词在当前行的位置
-      -- 使用 vim.fn.matchstrpos 找到单词的精确位置
-      -- 但这比较复杂，简单做法是用 vim.cmd 执行 normal ciw
-      -- ciw = "change inner word"
+      -- 扫描左右两侧找到单词边界
+      local cursor_col_1 = col + 1 -- 转 1-based
 
-      -- 更精确的做法：找到 col 左右两边最近的单词边界
-      -- [[:alnum:]] 匹配字母和数字
-      local pattern_before = ".*\\zs[[:alnum:]_]\\+\\ze.*"
-      -- 找到光标对应位置
-      local s_col, e_col = vim.fn.matchstrpos(line_text, "\\%(" .. col + 1 .. "c\\)[[:alnum:]_]\\+")
+      local word_start_1 = cursor_col_1
+      while word_start_1 > 1 do
+        local ch = string.sub(line_text, word_start_1 - 1, word_start_1 - 1)
+        if not string.match(ch, "[%w_]") then break end
+        word_start_1 = word_start_1 - 1
+      end
 
-      -- 如果上面的方式不精确，用更简单的方法:
-      -- ciw 命令 — "change inner word"
-      -- 但这需要操作 normal 模式
-      -- 最简单的替换: 用 nvim_buf_set_text 找单词边界
-      local line_before = string.sub(line_text, 1, col + 1)
-      -- string.sub(s, start, end) 截取子串（Lua 中索引从 1 开始）
-      local line_after = string.sub(line_text, col + 2)
+      local word_end_1 = cursor_col_1
+      while word_end_1 < #line_text do
+        local ch = string.sub(line_text, word_end_1 + 1, word_end_1 + 1)
+        if not string.match(ch, "[%w_]") then break end
+        word_end_1 = word_end_1 + 1
+      end
 
-      -- 用 Lua 模式匹配找单词边界
-      -- %w 匹配字母数字下划线
-      local before_rev = string.reverse(line_before)
-      -- string.reverse 反转字符串
-      local _, before_match_end = string.find(before_rev, "^%w*")
-      -- string.find 返回匹配的起止位置
-
-      local word_start = col - (before_match_end or 0)
-
-      local _, after_match_end = string.find(line_after, "^%w*")
-      local word_end = col + (after_match_end or 0)
-
-      -- 替换
       vim.api.nvim_buf_set_text(
         0,
-        row - 1,    -- 转 0-based
-        word_start, -- 已经是 0-based
         row - 1,
-        word_end + 1,
+        word_start_1 - 1, -- 0-based start
+        row - 1,
+        word_end_1,       -- 0-based exclusive end
         { translated_text }
       )
     end
