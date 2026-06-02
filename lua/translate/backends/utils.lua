@@ -34,15 +34,11 @@ function M.parse_json_response(stdout)
 end
 
 -- Execute curl asynchronously and parse response
--- opts: { cmd, env?, on_success(decoded), on_error(msg) }
+-- opts: { cmd, on_success(decoded), on_error(msg) }
 -- Returns: vim.system handle for cancellation
 function M.curl_request(opts)
-  local sys_opts = {}
-  if opts.env then
-    sys_opts.env = opts.env
-  end
   local handle
-  handle = vim.system(opts.cmd, sys_opts, function(result)
+  handle = vim.system(opts.cmd, {}, function(result)
     if result.code ~= 0 then
       local err = M.truncate(result.stderr or "", 200)
       opts.on_error("网络请求失败: " .. err)

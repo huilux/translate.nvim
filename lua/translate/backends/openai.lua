@@ -36,13 +36,10 @@ function M.translate(opts, callback)
   local base_url = string.gsub(config.base_url, "/$", "")
   local url = base_url .. "/chat/completions"
 
-  -- Pass API key via env var to avoid exposing it in process cmdline
-  local env = { TRANSLATE_API_KEY = config.api_key }
-
   local cmd = {
     "curl", "-s", "-X", "POST",
     "-H", "Content-Type: application/json",
-    "-H", "Authorization: Bearer $TRANSLATE_API_KEY",
+    "-H", "Authorization: Bearer " .. config.api_key,
     "-d", body,
     "--max-time", "30",
     url,
@@ -50,7 +47,6 @@ function M.translate(opts, callback)
 
   return utils.curl_request({
     cmd = cmd,
-    env = env,
     on_error = function(msg)
       callback({ ok = false, error = msg })
     end,
