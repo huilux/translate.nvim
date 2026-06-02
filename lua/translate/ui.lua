@@ -452,13 +452,8 @@ end
   Normal 模式（光标单词）:
     找到光标下单词的起止列，用 nvim_buf_set_text 替换
 --]]
-function M.replace_text(original_text, translated_text)
-  local mode = vim.api.nvim_get_mode().mode
-
-  if mode == "v" or mode == "V" or mode == "\22" then
-    -- ------ Visual 模式替换 ------
-    pcall(vim.cmd, "normal! \27") -- 退出 visual 模式
-
+function M.replace_text(original_text, translated_text, visual_mode)
+  if visual_mode then
     local start_line, start_col, end_line, end_col, vis_mode = get_visual_range()
 
     -- linewise 模式需要特殊处理 end_col
